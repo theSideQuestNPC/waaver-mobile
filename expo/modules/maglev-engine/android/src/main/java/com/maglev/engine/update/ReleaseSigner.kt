@@ -27,7 +27,8 @@ import java.security.MessageDigest
  */
 object ReleaseSigner {
     val RELEASE_CERTS: Set<String> = setOf(
-        "c8e15bd47fb39fb2248d8b501a677e61be564d52ba535e31a1608564e35df3c4",
+        // Waaver: empty until the owner pins the SHA-256 of Waaver's release signing certificate. Maglev's
+        // certificate was removed, so every copy reads as "foreign" and installs no update until then.
     )
 
     const val RELEASE = "release"

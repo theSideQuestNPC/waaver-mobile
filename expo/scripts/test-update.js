@@ -22,14 +22,14 @@ function check(name, cond, extra) {
 const SHA = 'a'.repeat(64);
 const asset = (tag, abi, over = {}) => ({
   name: `Maglev-${tag}-${abi}.apk`,
-  browser_download_url: `https://github.com/Kaos599/Maglev/releases/download/${tag}/Maglev-${tag}-${abi}.apk`,
+  browser_download_url: `https://github.com/theSideQuestNPC/Waaver/releases/download/${tag}/Maglev-${tag}-${abi}.apk`,
   digest: `sha256:${SHA}`,
   size: 12345,
   ...over,
 });
 const release = (tag, over = {}) => ({
   tag_name: tag,
-  html_url: `https://github.com/Kaos599/Maglev/releases/tag/${tag}`,
+  html_url: `https://github.com/theSideQuestNPC/Waaver/releases/tag/${tag}`,
   body: '## What\'s new\n- one',
   draft: false,
   prerelease: false,
@@ -92,7 +92,7 @@ const release = (tag, over = {}) => ({
   const inst = { version: '0.21', versionCode: 214 };
   const list = [release('v0.24.1-rc'), release('v0.22'), release('v0.23'), release('v0.25', { draft: true }), release('v0.26', { prerelease: true }), release('v0.27', { assets: [asset('v0.27', 'universal')] })];
   const got = await c.checkForUpdate(okFetch(list), inst);
-  check('request is GET the 20 most recent releases with the right headers only', calls[0].url === 'https://api.github.com/repos/Kaos599/Maglev/releases?per_page=20' && calls[0].init.headers.Accept === 'application/vnd.github+json' && calls[0].init.headers['User-Agent'] === 'Maglev/0.21' && Object.keys(calls[0].init.headers).length === 2 && !('Authorization' in calls[0].init.headers));
+  check('request is GET the 20 most recent releases with the right headers only', calls[0].url === 'https://api.github.com/repos/theSideQuestNPC/Waaver/releases?per_page=20' && calls[0].init.headers.Accept === 'application/vnd.github+json' && calls[0].init.headers['User-Agent'] === 'Maglev/0.21' && Object.keys(calls[0].init.headers).length === 2 && !('Authorization' in calls[0].init.headers));
   check('offers the highest release it can install, skipping unreadable tags, drafts, prereleases and releases with no APK for this phone', got && got.version === '0.23');
   check('the request omits credentials, so no github.com cookies go out', calls[0].init.credentials === 'omit');
   check('up to date gives null', (await c.checkForUpdate(okFetch([release('v0.21'), release('v0.20')]), inst)) === null && (await c.checkForUpdate(okFetch([]), inst)) === null);
@@ -224,7 +224,7 @@ const release = (tag, over = {}) => ({
 
   console.log('\n[report a bug]');
   const url = c.buildIssueUrl({ version: '0.21', android: '14', device: 'Google Pixel 8 & Co/x?' });
-  check('opens the bug form with every value encoded', url === 'https://github.com/Kaos599/Maglev/issues/new?template=bug.yml&version=0.21&android=14&device=Google%20Pixel%208%20%26%20Co%2Fx%3F');
+  check('opens the bug form with every value encoded', url === 'https://github.com/theSideQuestNPC/Waaver/issues/new?template=bug.yml&version=0.21&android=14&device=Google%20Pixel%208%20%26%20Co%2Fx%3F');
   check('a hostile value cannot add a parameter', !/[?&]evil=/.test(c.buildIssueUrl({ version: '1&evil=1', android: '#', device: '"><b>' })) && c.buildIssueUrl({ version: '1&evil=1', android: '#', device: 'a' }).includes('version=1%26evil%3D1'));
 
   check('device name does not repeat the maker', c.deviceLabel('motorola', 'motorola edge 60 pro') === 'motorola edge 60 pro' && c.deviceLabel('Google', 'Pixel 8') === 'Google Pixel 8' && c.deviceLabel('samsung', 'SM-S918B') === 'samsung SM-S918B' && c.deviceLabel(undefined, 'X1') === 'X1' && c.deviceLabel('OnePlus', '') === 'OnePlus');

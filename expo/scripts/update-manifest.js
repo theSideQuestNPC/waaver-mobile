@@ -128,7 +128,7 @@ async function build(opts) {
     const file = path.join(dir, name);
     const apk = readApk(tool, file);
     const abi = apk.abis.length === 1 ? apk.abis[0] : 'universal';
-    if (apk.packageName !== 'com.maglev') fail(`${name} is ${apk.packageName}, not com.maglev`);
+    if (apk.packageName !== 'app.waavermobile.shcnqp') fail(`${name} is ${apk.packageName}, not app.waavermobile.shcnqp`);
     if (name !== `${prefix}${abi}.apk`) fail(`${name} holds native code for ${apk.abis.join(', ') || 'no ABI'}, so it should be named ${prefix}${abi}.apk`);
     const known = R.ABIS.find((a) => a.abi === abi);
     if (known && apk.versionCode % 10 !== known.digit) fail(`${name} has versionCode ${apk.versionCode}; ${abi} APKs end in ${known.digit}`);

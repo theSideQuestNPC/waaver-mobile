@@ -12,7 +12,7 @@ import org.json.JSONObject
  * Change both together.
  */
 object ReleasePicker {
-    const val RELEASES_URL = "https://api.github.com/repos/Kaos599/Maglev/releases?per_page=20"
+    const val RELEASES_URL = "https://api.github.com/repos/theSideQuestNPC/Waaver/releases?per_page=20"
     private const val NOTES_MAX_CHARS = 4000
     /** versionCode % 10, as plugins/withAbiSplits.js assigns it. */
     private val ABI_BY_DIGIT = mapOf(4 to "arm64-v8a", 1 to "armeabi-v7a", 3 to "x86_64", 0 to "universal")
@@ -118,7 +118,7 @@ object ReleasePicker {
         val asset = chooseAsset(r.opt("assets"), tag, abiForVersionCode(installedVersionCode)) ?: return null
         val body = r.opt("body") as? String
         val notes = body?.take(NOTES_MAX_CHARS) ?: ""
-        val page = r.opt("html_url") as? String ?: "https://github.com/Kaos599/Maglev/releases/tag/$tag"
+        val page = r.opt("html_url") as? String ?: "https://github.com/theSideQuestNPC/Waaver/releases/tag/$tag"
         return Release(tag.substring(1), tag, notes, page, asset.first, asset.second, asset.third)
     }
 

@@ -19,11 +19,12 @@ package com.maglev.engine.update
 object UpdateKeys {
     const val PLACEHOLDER = "UPDATE_PUBLIC_KEY_NOT_SET"
 
+    // Waaver: Maglev's keys were removed. Until the owner pins Waaver's own keys the signed check offers nothing.
     /** The main update key. Fill in before the stepping stone release is built. */
-    const val MAIN_SPKI_B64 = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzNpj6C0Avfr9JSXNaQPpjaNVAR4FeHF04PE/yWEnTKGjMj87tpVxdIkvhfwN4STBh3ixP5Kf8qNSuEP1g42gQw=="
+    const val MAIN_SPKI_B64 = PLACEHOLDER
 
     /** The backup update key, whose private half is kept offline. */
-    const val BACKUP_SPKI_B64 = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtjd5MYS1L+EWGSfpw19e3rVmoPJKzIK7rWla2Odap3ics+69wXx+I6yVfLLizo8SdDBlhpIiohY0gE25jaDLjQ=="
+    const val BACKUP_SPKI_B64 = PLACEHOLDER
 
     /** The keys a manifest may be signed with, main first. Empty while both are placeholders. */
     fun pinned(): List<String> = listOf(MAIN_SPKI_B64, BACKUP_SPKI_B64).filter { it.isNotBlank() && it != PLACEHOLDER }

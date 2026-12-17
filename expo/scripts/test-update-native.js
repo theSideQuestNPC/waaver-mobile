@@ -83,7 +83,7 @@ check('cleanup deletes everything but the pending file', /fun cleanup\(context: 
 console.log('\n[verify before every install]');
 const verify = body(upd, /fun verify\(/);
 check('SHA-256 and size of the file equal the offer\'s', /sha256Hex\(file\) != expect\.sha256\.lowercase\(\)/.test(verify) && /file\.length\(\) != expect\.size/.test(verify) && /MessageDigest\.getInstance\("SHA-256"\)/.test(upd));
-check('package name is com.maglev', /PACKAGE = "com\.maglev"/.test(upd) && /archive\.packageName != PACKAGE/.test(verify));
+check('package name is the Waaver app id', /PACKAGE = "app\.waavermobile\.shcnqp"/.test(upd) && /archive\.packageName != PACKAGE/.test(verify));
 check('versionCode equals the manifest\'s and is greater than the installed one; minSdk and ABI suit this phone', /code <= versionOf\(installed\)/.test(verify) && /code != expect\.versionCode/.test(verify) && /longVersionCode/.test(upd) && /minSdk > Build\.VERSION\.SDK_INT/.test(verify) && /Build\.SUPPORTED_ABIS/.test(verify));
 check('the archive\'s signer lineage holds the installed signer, a pinned release copy', /apkContentsSigners/.test(upd) && /own = signers\(installed\)/.test(verify) && /own\.intersect\(lineage\)\.isEmpty\(\)/.test(verify) && /lineage\.isEmpty\(\)/.test(verify) && /ReleaseSigner\.check\(context\) != ReleaseSigner\.RELEASE/.test(verify));
 check('lineage: signingCertificateHistory, else apkContentsSigners, else GET_SIGNATURES (below API 28 or a null signingInfo)', /signingCertificateHistory/.test(upd) && /fun archiveLineage/.test(upd) && /archiveInfo\(pm, path, PackageManager\.GET_SIGNATURES\)/.test(upd));
@@ -170,7 +170,7 @@ check('there is no in-app player screen to call it from (playback goes to anothe
 check('checkNow returns whether a check started, and Updates opens the card only for that', /Promise<boolean>/.test(idx) && /checkNow\(\{ manual: true \}\)\.then\(\(started\) =>/.test(updates) && /if \(!started\) return;/.test(updates) && !/pending\.current/.test(updates));
 
 console.log('\n[hardening: github.com fallback, recheck, install way out, audit]');
-check('REPO_SLUG sits beside REPO_ID, and release pages use it', /const val REPO_ID = \d+L\s+[^\n]*\n\s*const val REPO_SLUG = "Kaos599\/Maglev"/.test(pick) && /RELEASES_BASE = "https:\/\/github\.com\/\$REPO_SLUG\/releases"/.test(pick));
+check('REPO_SLUG sits beside REPO_ID, and release pages use it', /const val REPO_ID = \d+L\s+[^\n]*\n\s*const val REPO_SLUG = "theSideQuestNPC\/Waaver"/.test(pick) && /RELEASES_BASE = "https:\/\/github\.com\/\$REPO_SLUG\/releases"/.test(pick));
 const viaGithub = body(pick, /private fun checkViaGithub\(/);
 const fbManifest = body(pick, /private fun fallbackManifest\(/);
 check('the fallback reads releases/latest/download for the manifest and its signature, never api.github.com', /latest\/download\/\$\{UpdateManifest\.FILE\}/.test(fbManifest) && /latest\/download\/\$\{UpdateManifest\.SIG_FILE\}/.test(fbManifest) && !/api\.github\.com/.test(viaGithub + fbManifest) && /getSmall\(/.test(fbManifest));

@@ -51,7 +51,7 @@ export function setPlayerOpen(open: boolean): void {
 }
 
 /** Where a copy that can't update itself gets the release build. */
-export const RELEASES_PAGE_URL = 'https://github.com/Kaos599/Maglev/releases/latest';
+export const RELEASES_PAGE_URL = 'https://github.com/theSideQuestNPC/Waaver/releases/latest';
 
 /**
  * What the last check said besides its find: why it offered nothing (`unverified`: the newest release's signed
@@ -171,7 +171,7 @@ export function getManagedCheck(): ManagedCheck {
 }
 /** True when something other than Maglev installed it, so the first update needs a tap. */
 export function firstUpdateAsks(): boolean {
-  return installer !== 'com.maglev';
+  return installer !== 'app.waavermobile.shcnqp';
 }
 export function getManagedBy(): ManagedBy | null {
   return managedBy;

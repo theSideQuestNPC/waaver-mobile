@@ -10,8 +10,8 @@
  * The 20 most recent releases, not `/releases/latest`: a newest release with a tag this version can't read, or with
  * no APK for this phone, must not hide an older one it can install. GitHub doesn't document the order, so we compare versions instead of taking the first.
  */
-const RELEASES_URL = 'https://api.github.com/repos/Kaos599/Maglev/releases?per_page=20';
-const ISSUES_URL = 'https://github.com/Kaos599/Maglev/issues/new';
+const RELEASES_URL = 'https://api.github.com/repos/theSideQuestNPC/Waaver/releases?per_page=20';
+const ISSUES_URL = 'https://github.com/theSideQuestNPC/Waaver/issues/new';
 const CHECK_TIMEOUT_MS = 15_000;
 const NOTES_MAX_CHARS = 4000;
 /** versionCode % 10 per plugins/withAbiSplits.js. */
@@ -172,7 +172,7 @@ export function parseRelease(json: unknown, installed: Installed): UpdateInfo | 
     version: tag.slice(1),
     tag,
     notes,
-    pageUrl: typeof r.html_url === 'string' ? r.html_url : `https://github.com/Kaos599/Maglev/releases/tag/${tag}`,
+    pageUrl: typeof r.html_url === 'string' ? r.html_url : `https://github.com/theSideQuestNPC/Waaver/releases/tag/${tag}`,
     apkUrl: asset.apkUrl,
     sha256: asset.sha256,
     size: asset.size,

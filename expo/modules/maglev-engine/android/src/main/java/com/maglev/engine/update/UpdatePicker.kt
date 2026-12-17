@@ -38,10 +38,10 @@ import org.json.JSONObject
  */
 object UpdatePicker {
     private const val TAG = "MaglevUpdatePicker"
-    /** Kaos599/Maglev's repository id. GitHub keeps it through renames and transfers. */
-    const val REPO_ID = 1441873455L
+    /** theSideQuestNPC/Waaver's repository id. GitHub keeps it through renames and transfers. */
+    const val REPO_ID = 1499430936L
     /** Its owner and name, for the github.com addresses of [checkViaGithub] and release pages. These can change on a rename. */
-    const val REPO_SLUG = "Kaos599/Maglev"
+    const val REPO_SLUG = "theSideQuestNPC/Waaver"
     private const val RELEASES_BASE = "https://github.com/$REPO_SLUG/releases"
     const val LIST_URL = "https://api.github.com/repositories/$REPO_ID/releases?per_page=100"
     /** Ten pages of 100 releases is far more than will ever be newer than an installed copy. */
