@@ -1,34 +1,161 @@
-import { Pressable, type PressableProps } from "react-native";
+import React, { useEffect, useMemo, useRef } from 'react';
+import { Animated, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useTheme } from '../../context/ThemeContext';
+import { ThemeColors, motion, radius, spacing, type, touch } from '../../constants/theme';
+import { PixelIcon, PixelIconName } from '../PixelIcon';
+import { PressableScale } from './PressableScale';
+import { useReduceMotion } from '../motion';
+import { useDebugButton } from '../../utils/debug/debugControls';
 
-import { cn } from "@/lib/utils";
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dangerFilled';
+export type ButtonSize = 'md' | 'lg';
 
-import { Text } from "./Text";
-
-interface ButtonProps extends PressableProps {
-  // Use tinted for secondary actions, not outline.
-  variant?: "default" | "tinted" | "ghost";
-  children: string;
+export interface ButtonProps {
+  label: string;
+  onPress?: () => void;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  icon?: PixelIconName;
+  loading?: boolean;
+  disabled?: boolean;
+  fullWidth?: boolean;
+  /** Icon above a smaller label, for two or three equal buttons in one row where a side-by-side label would wrap. */
+  stacked?: boolean;
+  /** Tighter side padding, for a half-width button in a `ButtonPair`. The label stays on one line, and `onLabelWrap` fires if it still needs two. */
+  compact?: boolean;
+  onLabelWrap?: () => void;
+  accessibilityLabel?: string;
+  testID?: string;
+  /** Ref to the button, e.g. to return screen reader focus to it. */
+  buttonRef?: React.Ref<any>;
 }
 
-const baseStyles = "min-h-[44px] items-center justify-center rounded-control px-4 py-3";
+const dotsRow = { flexDirection: 'row', gap: 3 } as const; // design-exception: loading dots are 4 px, a 3 px gap matches the pixel grid
 
-// Tinted pressed state stops at 18% in dark mode: the label falls under 4.5:1 on a card beyond that.
-const variantStyles = {
-  default: "bg-primary active:bg-primary/90",
-  tinted: "bg-primary/15 active:bg-primary/20 dark:active:bg-primary/[0.18]",
-  ghost: "active:bg-secondary",
-};
-
-const textVariantStyles = {
-  default: "font-semibold text-primary-foreground",
-  tinted: "font-semibold text-primary",
-  ghost: "text-primary",
-};
-
-export function Button({ variant = "default", children, className, ...props }: ButtonProps) {
+/** Three square dots blinking in sequence; subtle, no pulsing of the whole control. With reduce motion on, they hold still. */
+export function LoadingDots({ color }: { color: string }) {
+  const reduce = useReduceMotion();
+  const vals = useRef([0, 1, 2].map(() => new Animated.Value(0.3))).current;
+  useEffect(() => {
+    if (reduce) {
+      vals.forEach((v) => v.setValue(1));
+      return;
+    }
+    const loops = vals.map((v, i) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(i * motion.loop.dotStep),
+          Animated.timing(v, { toValue: 1, duration: motion.duration.base, useNativeDriver: true }),
+          Animated.timing(v, { toValue: 0.3, duration: motion.duration.base, useNativeDriver: true }),
+          Animated.delay((2 - i) * motion.loop.dotStep),
+        ]),
+      ),
+    );
+    loops.forEach((l) => l.start());
+    return () => loops.forEach((l) => l.stop());
+  }, [vals, reduce]);
   return (
-    <Pressable accessibilityRole="button" className={cn(baseStyles, variantStyles[variant], className)} {...props}>
-      <Text className={textVariantStyles[variant]}>{children}</Text>
-    </Pressable>
+    <View style={dotsRow}>
+      {vals.map((v, i) => (
+        <Animated.View key={i} style={{ width: 4, height: 4, backgroundColor: color, opacity: v }} />
+      ))}
+    </View>
   );
 }
+
+export function Button({
+  label,
+  onPress,
+  variant = 'primary',
+  size = 'md',
+  icon,
+  loading = false,
+  disabled = false,
+  fullWidth = false,
+  stacked = false,
+  compact = false,
+  onLabelWrap,
+  accessibilityLabel,
+  testID,
+  buttonRef,
+}: ButtonProps) {
+  const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const inactive = disabled || loading;
+  useDebugButton(label, inactive ? undefined : onPress);
+
+  const fg =
+    variant === 'primary' || variant === 'dangerFilled'
+      ? colors.onAccent
+      : variant === 'danger'
+        ? colors.danger
+        : variant === 'ghost'
+          ? colors.accentText
+          : colors.text;
+
+  return (
+    <PressableScale
+      onPress={inactive ? undefined : onPress}
+      disabled={inactive}
+      testID={testID}
+      pressableRef={buttonRef}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: inactive, busy: loading }}
+      style={(pressed) => [
+        styles.base,
+        size === 'lg' ? styles.lg : styles.md,
+        fullWidth && styles.full,
+        stacked && styles.stacked,
+        compact && styles.compact,
+        styles[variant],
+        pressed && !inactive && styles[`${variant}Pressed` as const],
+        disabled && styles.disabled,
+      ]}
+    >
+      {loading ? (stacked ? <View style={styles.dotsBox}><LoadingDots color={fg} /></View> : <LoadingDots color={fg} />) : icon ? <PixelIcon name={icon} size={20} color={fg} /> : null}
+      <Text style={[styles.label, stacked && styles.stackedLabel, { color: fg }]} numberOfLines={stacked ? 1 : undefined}
+        onTextLayout={compact && onLabelWrap ? (e) => e.nativeEvent.lines.length > 1 && onLabelWrap() : undefined}
+        // onTextLayout can report one line on the first pass; the measured height is the second witness (two lines are at least 2.4 x the font size).
+        onLayout={compact && onLabelWrap ? (e) => e.nativeEvent.layout.height > type.size.lg * fontScale * 1.9 && onLabelWrap() : undefined}
+      >
+        {label}
+      </Text>
+    </PressableScale>
+  );
+}
+
+const makeStyles = (c: ThemeColors) =>
+  StyleSheet.create({
+    base: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.sm,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: 'transparent',
+      paddingHorizontal: spacing.xl,
+      paddingVertical: spacing.xs,
+    },
+    md: { minHeight: touch.min },
+    lg: { minHeight: 52 },
+    full: { alignSelf: 'stretch' },
+    compact: { paddingHorizontal: spacing.md },
+    stacked: { flexDirection: 'column', gap: spacing.xs, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm },
+    stackedLabel: { fontSize: type.size.base },
+    dotsBox: { height: 20, justifyContent: 'center' },
+    label: { ...type.bodyStrong, fontSize: type.size.lg, flexShrink: 1, textAlign: 'center' },
+    primary: { backgroundColor: c.accent, borderColor: c.accent },
+    primaryPressed: { backgroundColor: c.accent, opacity: 0.88 },
+    secondary: { backgroundColor: c.surface, borderColor: c.border },
+    secondaryPressed: { backgroundColor: c.surfaceRaised, borderColor: c.border },
+    ghost: { backgroundColor: 'transparent' },
+    ghostPressed: { backgroundColor: c.surfaceRaised },
+    danger: { backgroundColor: 'transparent', borderColor: c.danger },
+    dangerPressed: { backgroundColor: c.surfaceRaised, borderColor: c.danger },
+    dangerFilled: { backgroundColor: c.danger, borderColor: c.danger },
+    dangerFilledPressed: { backgroundColor: c.danger, opacity: 0.88 },
+    disabled: { opacity: 0.4 },
+  });

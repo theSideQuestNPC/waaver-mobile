@@ -1,0 +1,107 @@
+[
+  {
+    "capability": "code",
+    "source": "github:theSideQuestNPC/Waaver (main) \u2014 Expo SDK 58 / React Native 0.88 / expo-router app",
+    "outcome": "migrate into expo/ unchanged in architecture",
+    "status": "verified",
+    "next_action": "Imported into expo/; typecheck clean; onboarding and Transfers render in Quick view on the simulator engine"
+  },
+  {
+    "capability": "native engine (Kotlin Expo module + Rust librqbit core)",
+    "source": "modules/maglev-engine/android (213 Kotlin files, Android only), native/maglev-core (Rust, JNI)",
+    "outcome": "preserve source as is",
+    "status": "blocked",
+    "next_action": "Confirmed on the cloud Android emulator: the runner shell has no engine module (\"The downloader isn't installed in this build\"). Needs a native build with the Kotlin module plus libmaglev_core.so for each ABI; owner decision pending"
+  },
+  {
+    "capability": "iPhone",
+    "source": "expo-module.config.json platforms: [android]; no ios folder",
+    "outcome": "not available in source",
+    "status": "blocked",
+    "next_action": "User decision: Android only (matches the brief) or a separate iPhone engine, which is a new native implementation"
+  },
+  {
+    "capability": "schema",
+    "source": "on-device expo-sqlite (stats*, kv-store settings, history) \u2014 utils/stats/schema.ts",
+    "outcome": "keep on device; no server database in source",
+    "status": "verified",
+    "next_action": "Stores open in Quick view; no server database"
+  },
+  {
+    "capability": "records",
+    "source": "none (all data lives on each user's phone)",
+    "outcome": "nothing to import",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "auth identities",
+    "source": "none (no accounts)",
+    "outcome": "nothing to migrate",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "authorization",
+    "source": "none",
+    "outcome": "nothing to migrate",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "uploaded file bytes",
+    "source": "none",
+    "outcome": "nothing to migrate",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "external providers",
+    "source": "user-entered keys at runtime: assistant AI key (OpenRouter and others), OpenSubtitles, debrid accounts; public subtitle and torrent search sites",
+    "outcome": "preserve",
+    "status": "pending",
+    "next_action": "Verify screens load; keys are typed by each user in the app, none are project secrets"
+  },
+  {
+    "capability": "public endpoints, callbacks, webhooks",
+    "source": "none server-side; Android intent filters (magnet:, .torrent, SEND) and maglev:// deep links",
+    "outcome": "preserve",
+    "status": "pending",
+    "next_action": "Keep the maglev scheme beside the Lovable scheme in app.json"
+  },
+  {
+    "capability": "schedules",
+    "source": "expo-background-task watch task, Kotlin WorkManager jobs",
+    "outcome": "preserve",
+    "status": "pending",
+    "next_action": "Needs a native Android build to verify"
+  },
+  {
+    "capability": "in-app updater",
+    "source": "plugins/withSelfUpdate.js + com.maglev.engine.update (fetches upstream Kaos599/Maglev releases, expects package com.maglev and the upstream signing key)",
+    "outcome": "needs a decision",
+    "status": "pending",
+    "next_action": "A Waaver build has another application id and signing key, so upstream updates are refused; decide whether to point the updater at Waaver releases or switch it off"
+  },
+  {
+    "capability": "secrets",
+    "source": "CI-only: MAGLEV_UPDATE_KEY, MAGLEV_KEYSTORE_*, GH_TOKEN, OPENROUTER_API_KEY (assistant eval script)",
+    "outcome": "not needed by the app at runtime",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "cutover",
+    "source": "GitHub Actions release pipeline (.github/workflows) builds and signs the APKs",
+    "outcome": "workflows copied for reference; they do not run from expo/.github",
+    "status": "pending",
+    "next_action": "Decide where release APKs are built"
+  },
+  {
+    "capability": "verification",
+    "source": "npm test (node scripts), npm run typecheck, npm run check, TLA+ models",
+    "outcome": "run the JS checks here",
+    "status": "verified",
+    "next_action": "203 of 204 node checks pass; test-browser-contract fails 2 assertions that read .gitignore entries for build-time filter files, which the platform-owned ignore file does not carry"
+  }
+]

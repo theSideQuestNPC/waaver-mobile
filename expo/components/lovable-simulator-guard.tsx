@@ -122,8 +122,6 @@ export function LovableSimulatorGuard({ children }: { children: ReactNode }) {
             <Pressable
               accessibilityRole="button"
               onPress={() => setNotice(null)}
-              // NativeWind's native runtime drops a function `style` (nativewind#1105).
-              cssInterop={false}
               style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
             >
               <Text style={styles.buttonLabel}>Dismiss</Text>

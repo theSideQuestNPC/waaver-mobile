@@ -1,0 +1,228 @@
+/**
+ * One list check. Pure: every outside thing (fetch, signature check, network
+ * facts, stored serial, applying) comes in through `ListDeps`, so Node tests run it with fakes.
+ * The request carries no cookies and no identifiers: no custom headers, `credentials: 'omit'`.
+ */
+import { parseSourcesFile, type SourcesFile } from './schema.ts';
+import {
+  adListAllowed,
+  netVerdict,
+  serialDecision,
+  type AdResult,
+  type FailedWhy,
+  type ListsEvent,
+  type ListsNet,
+  type ListsState,
+  type NetRules,
+  type SourcesResult,
+} from './machine.ts';
+
+export const SOURCES_URL = 'https://harshdayal.dev/maglev/lists/sources.json';
+export const SIGNATURE_URL = `${SOURCES_URL}.sig`;
+export const FETCH_TIMEOUT_MS = 15_000;
+/** The signature is a short base64 string; anything bigger is not one. */
+const SIG_MAX_CHARS = 1024;
+
+export type TextFetch = (
+  url: string,
+  init: { signal?: AbortSignal; credentials?: 'omit' | 'same-origin' | 'include' },
+) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+
+class ListFetchError extends Error {
+  readonly why: 'network' | 'http';
+  constructor(why: 'network' | 'http') {
+    super(why);
+    this.why = why;
+  }
+}
+
+async function getText(fetchImpl: TextFetch, url: string, timeoutMs: number, maxChars: number): Promise<string> {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    let res;
+    try {
+      res = await fetchImpl(url, { signal: controller?.signal, credentials: 'omit' });
+    } catch {
+      throw new ListFetchError('network');
+    }
+    if (!res.ok) throw new ListFetchError('http');
+    try {
+      const text = await res.text();
+      // Too big to be the file: the same outcome as a bad file, so the caller's size check rejects it.
+      return text.length > maxChars ? text.slice(0, maxChars + 1) : text;
+    } catch {
+      throw new ListFetchError('network');
+    }
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Fetches the file and its signature together. Throws [ListFetchError]. */
+async function fetchSources(fetchImpl: TextFetch, timeoutMs: number = FETCH_TIMEOUT_MS): Promise<{ body: string; sig: string }> {
+  const [body, sig] = await Promise.all([
+    getText(fetchImpl, SOURCES_URL, timeoutMs, 512 * 1024),
+    getText(fetchImpl, SIGNATURE_URL, timeoutMs, SIG_MAX_CHARS),
+  ]);
+  return { body, sig: sig.trim() };
+}
+
+/** How many provider entries differ between two files (added, removed or changed). */
+export function countChangedSources(prev: SourcesFile | null, next: SourcesFile): number {
+  let n = 0;
+  for (const key of ['sources', 'subtitles'] as const) {
+    const a = prev?.[key] ?? {};
+    const b = next[key] ?? {};
+    for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (JSON.stringify(a[id] ?? null) !== JSON.stringify(b[id] ?? null)) n++;
+    }
+  }
+  return n;
+}
+
+const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * The file's `blocklistUrls` become the default list address. They replace the user's addresses only when those
+ * still equal the previous default; a list the user chose is kept. Returns the new addresses, or null for no change.
+ */
+export function nextBlocklistUrls(userUrls: readonly string[], previousDefault: readonly string[], fileUrls: readonly string[] | undefined): string[] | null {
+  if (!fileUrls || fileUrls.length === 0) return null;
+  if (!sameList(userUrls, previousDefault)) return null;
+  return sameList(userUrls, fileUrls) ? null : fileUrls.slice();
+}
+
+export interface AdUpdateOutcome {
+  ok: boolean;
+  code?: string;
+  domains?: number;
+  changed?: boolean;
+  /** Nothing was tried (no browser to block for): shown as skipped, not as a failed check. */
+  skipped?: boolean;
+  /** The run waits for the browser to load the engine: the 24 h gate must not count it as a check. */
+  waits?: boolean;
+}
+
+export interface ListDeps {
+  now(): number;
+  fetch: TextFetch;
+  verify(body: string, sigB64: string): Promise<boolean>;
+  /** Provider ids the file may describe. */
+  known: ReadonlySet<string>;
+  /** Subtitle provider ids the file may describe. Omit to keep every id. */
+  knownSubtitles?: ReadonlySet<string>;
+  net(): Promise<ListsNet | null>;
+  rules(): NetRules;
+  appliedSerial(): number;
+  /** Stores and applies a verified file with a higher serial; returns how many sources changed. */
+  apply(file: SourcesFile): number;
+  /** Runs the ad list update with the user's current addresses. */
+  updateAdList(conditional: boolean, manual: boolean): Promise<AdUpdateOutcome>;
+  dispatch(e: ListsEvent): ListsState;
+  /** A check (either half) is already running. */
+  isBusy(): boolean;
+  /** Called when the check starts, to move the 24 h gate; called again with the earlier time if the ad half only waited. */
+  markChecked(at: number | null): void;
+  /** The 24 h gate's current time. Omit when nothing needs to put it back. */
+  lastChecked?(): number | null;
+}
+
+export function adResultOf(o: AdUpdateOutcome): AdResult {
+  if (o.ok) return o.changed === false ? { kind: 'notModified' } : { kind: 'updated', domains: o.domains ?? 0 };
+  if (o.skipped) return { kind: 'skipped' };
+  switch (o.code) {
+    case 'BLOCKED':
+      return { kind: 'failed', why: 'blocked' };
+    case 'HTTP_STATUS':
+      return { kind: 'failed', why: 'http' };
+    case 'LIST_INVALID':
+    case 'LIST_TOO_LARGE':
+      return { kind: 'failed', why: 'invalid' };
+    default:
+      return { kind: 'failed', why: 'network' };
+  }
+}
+
+async function checkSourcesHalf(d: ListDeps): Promise<SourcesResult> {
+  let got: { body: string; sig: string };
+  try {
+    got = await fetchSources(d.fetch);
+  } catch (e) {
+    return { kind: 'failed', why: e instanceof ListFetchError ? e.why : 'network' };
+  }
+  d.dispatch({ type: 'fetched' });
+  let signed = false;
+  try {
+    signed = await d.verify(got.body, got.sig);
+  } catch {
+    signed = false;
+  }
+  if (!signed) return { kind: 'rejected', why: 'signature' };
+  const parsed = parseSourcesFile(got.body, d.known, d.knownSubtitles);
+  if (!parsed.ok) return { kind: 'rejected', why: 'schema' };
+  const decision = serialDecision(parsed.file.serial, d.appliedSerial());
+  if (decision === 'rollback') return { kind: 'rejected', why: 'serial' };
+  if (decision === 'unchanged') return { kind: 'unchanged' };
+  return { kind: 'applied', changed: d.apply(parsed.file) };
+}
+
+/** Which half a check runs. The automatic check and nothing else runs both; each Check now button runs its own. */
+export type ListCheckPart = 'both' | 'sources' | 'ad';
+
+/**
+ * Runs a check: the source file first, then the ad list. `manual` is "Check now": it ignores the 24 h gate (the
+ * caller's job) and allows a metered link for the ad list. `part` limits a manual check to one half, so a button
+ * only works (and spins) for its own list. Returns false when a check was already running.
+ */
+export async function runListCheck(d: ListDeps, opts: { manual: boolean; part?: ListCheckPart }): Promise<boolean> {
+  if (d.isBusy()) return false;
+  const part = opts.part ?? 'both';
+  const doSources = part !== 'ad';
+  const doAd = part !== 'sources';
+  // A single-list check leaves the other list's last result on screen and the 24 h gate alone, so the daily
+  // automatic check still covers the half nobody tapped.
+  // Each part marks itself busy before the first await, so a second tap during the network wait is refused
+  // and the button spins at once. 'both' marks the ad half later, once the sources half is done.
+  if (doSources) d.dispatch({ type: 'start', keepAd: !doAd });
+  else d.dispatch({ type: 'adStart' });
+  const before = d.lastChecked ? d.lastChecked() : null;
+  if (part === 'both') d.markChecked(d.now());
+  const net = await d.net();
+  const verdict = netVerdict(net, d.rules());
+  if (verdict !== 'ok') {
+    const why: FailedWhy = verdict;
+    if (doSources) d.dispatch({ type: 'sourcesResult', result: { kind: 'failed', why } });
+    if (opts.manual && doAd) {
+      d.dispatch({ type: 'adStart' });
+      d.dispatch({ type: 'adResult', result: { kind: 'failed', why } });
+    }
+    return true;
+  }
+  let sourcesDone = false;
+  if (doSources) {
+    const sources = await checkSourcesHalf(d);
+    d.dispatch({ type: 'sourcesResult', result: sources });
+    sourcesDone = sources.kind === 'applied' || sources.kind === 'unchanged';
+  }
+  if (!doAd) return true;
+  if (adListAllowed(net, d.rules(), opts.manual)) {
+    if (doSources) d.dispatch({ type: 'adStart' });
+    let outcome: AdUpdateOutcome;
+    try {
+      outcome = await d.updateAdList(true, opts.manual);
+    } catch {
+      outcome = { ok: false, code: 'NETWORK' };
+    }
+    // A background run that only waited for the browser (a phone with little memory) checked nothing: the gate goes back,
+    // so the next time the app opens tries again instead of waiting 24 h. Only when the sources half didn't finish
+    // either: once it did, a rolled-back gate would fetch the same sources file at every foreground.
+    if (part === 'both' && outcome.waits && !outcome.ok && !sourcesDone) d.markChecked(before);
+    const result = adResultOf(outcome);
+    // A tap on Check now on a phone with no browser says why the ad lists weren't used; an automatic check stays quiet.
+    d.dispatch({ type: 'adResult', result: result.kind === 'skipped' && opts.manual ? { kind: 'skipped', reason: 'noBrowser' } : result });
+  } else {
+    d.dispatch({ type: 'adResult', result: { kind: 'skipped' } });
+  }
+  return true;
+}
