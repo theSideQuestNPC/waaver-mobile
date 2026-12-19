@@ -1,0 +1,233 @@
+name: Waaver Android build
+
+# Builds the Rust engine and an installable test APK from the app in expo/.
+# The app's own workflows live in expo/.github/workflows and expect the app at the repository root, so GitHub does not
+# run them from here. This file repeats their engine and APK steps (expo/.github/workflows/_rust-android.yml and the
+# `apk` job of ci.yml) with expo/ as the working folder. Keep the tool versions in step with those two files.
+#
+# Started by hand (Actions > Waaver Android build > Run workflow): a build takes a while, and every saved change in
+# Lovable is a commit.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: waaver-android-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: expo
+
+jobs:
+  engine:
+    name: Build the engine (arm64-v8a)
+    runs-on: ubuntu-latest
+    env:
+      TARGET: aarch64-linux-android
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Restore the library built from these sources
+        id: so
+        uses: actions/cache/restore@v6
+        with:
+          path: so-cache/libmaglev_core.so
+          key: waaver-so-aarch64-linux-android-${{ hashFiles('expo/native/**', '.github/workflows/waaver-android.yml') }}
+
+      - name: Use the reused library
+        if: steps.so.outputs.cache-hit == 'true'
+        working-directory: .
+        run: |
+          mkdir -p expo/native/maglev-core/target/$TARGET/release
+          cp so-cache/libmaglev_core.so expo/native/maglev-core/target/$TARGET/release/libmaglev_core.so
+
+      - name: Setup Rust toolchain
+        if: steps.so.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@master
+        with:
+          # Keep in sync with expo/native/maglev-core/rust-toolchain.toml.
+          toolchain: 1.100.0
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo build
+        if: steps.so.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: expo/native/maglev-core
+          key: aarch64-linux-android
+
+      - name: Setup Android NDK
+        if: steps.so.outputs.cache-hit != 'true'
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27c
+          add-to-path: true
+
+      - name: Install cargo-ndk
+        if: steps.so.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build release .so
+        if: steps.so.outputs.cache-hit != 'true'
+        working-directory: expo/native/maglev-core
+        env:
+          # Android 15 requires 16 KB ELF page alignment.
+          RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
+        run: |
+          LOCKED=""
+          if git ls-files --error-unmatch Cargo.lock >/dev/null 2>&1; then LOCKED="--locked"; fi
+          cargo ndk --target $TARGET --platform 24 build --release $LOCKED
+
+      - name: Size and reality gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          SO="native/maglev-core/target/$TARGET/release/libmaglev_core.so"
+          test -f "$SO" || { echo "FAIL: missing $SO"; exit 1; }
+          SIZE=$(stat -c %s "$SO")
+          [ "$SIZE" -ge 3000000 ] || { echo "FAIL: $SIZE bytes is below 3000000 (looks like a simulator stub)"; exit 1; }
+          MATCHES=$(strings -a "$SO" | grep -oiE 'librqbit|dht' | wc -l || true)
+          [ "$MATCHES" -ge 5 ] || { echo "FAIL: only $MATCHES librqbit|dht matches (need 5+)"; exit 1; }
+
+      - name: Verify 16 KB LOAD alignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          SO="native/maglev-core/target/$TARGET/release/libmaglev_core.so"
+          READELF="${ANDROID_NDK_HOME:-/nonexistent}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          [ -x "$READELF" ] || READELF=$(command -v readelf)
+          ALIGNS=$("$READELF" -lW "$SO" | awk '$1 == "LOAD" { print $NF }')
+          test -n "$ALIGNS" || { echo "FAIL: no LOAD segments found"; exit 1; }
+          for a in $ALIGNS; do
+            [ "$a" = "0x4000" ] || { echo "FAIL: LOAD align $a is not 0x4000 (16 KB)"; exit 1; }
+          done
+
+      - name: Keep the library for the next build of these sources
+        if: steps.so.outputs.cache-hit != 'true'
+        working-directory: .
+        run: |
+          mkdir -p so-cache
+          cp expo/native/maglev-core/target/$TARGET/release/libmaglev_core.so so-cache/
+
+      - name: Save the library
+        if: steps.so.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: so-cache/libmaglev_core.so
+          key: ${{ steps.so.outputs.cache-primary-key }}
+
+      - name: Stage library
+        run: |
+          mkdir -p jniLibs-stage/arm64-v8a
+          cp native/maglev-core/target/$TARGET/release/libmaglev_core.so jniLibs-stage/arm64-v8a/libmaglev_core.so
+
+      - name: Upload jniLibs artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: jniLibs-arm64-v8a
+          path: expo/jniLibs-stage
+          if-no-files-found: error
+          retention-days: 7
+
+  apk:
+    name: Build the test APK
+    needs: engine
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      GRADLE_OPTS: "-Xmx4g -Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.daemon=false -Dorg.gradle.caching=true"
+      MAGLEV_ABIS: arm64-v8a
+      # A test build: its app id gets the .pr suffix (expo/plugins/withPrBuild.js), so it installs beside a release.
+      MAGLEV_APP_VARIANT: pr
+      MAGLEV_DEBUG_LEVEL: 'on'
+      MAGLEV_BUILD_LABEL: ${{ format('pr.{0}', github.run_number) }}
+      # The public test key (expo/android-test-key/). It is not a secret and never signs a release.
+      MAGLEV_KEYSTORE_PATH: ${{ github.workspace }}/expo/android-test-key/maglev-test.jks
+      MAGLEV_KEYSTORE_PASSWORD: maglev-test
+      MAGLEV_KEY_ALIAS: maglev-test
+      MAGLEV_KEY_PASSWORD: maglev-test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Setup Gradle (dependency and build cache)
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses 2>/dev/null || true
+
+      - name: Install NDK (retries a corrupt download)
+        # Must match the ndkVersion React Native pins.
+        run: |
+          NDK="ndk;27.1.12297006"
+          for i in 1 2 3; do
+            yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "$NDK" >/dev/null && break
+            echo "NDK install attempt $i failed, retrying"; rm -rf "$ANDROID_HOME/ndk/27.1.12297006"; sleep 15
+          done
+          test -f "$ANDROID_HOME/ndk/27.1.12297006/source.properties" || { echo "NDK install failed"; exit 1; }
+
+      - name: Download jniLibs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: jniLibs-*
+          merge-multiple: true
+          path: expo/modules/maglev-engine/android/src/main/jniLibs
+
+      - name: Verify jniLibs layout
+        run: |
+          test -f modules/maglev-engine/android/src/main/jniLibs/arm64-v8a/libmaglev_core.so \
+            || { echo "Missing arm64-v8a/libmaglev_core.so"; find modules/maglev-engine/android/src/main/jniLibs -type f; exit 1; }
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+
+      - name: Fetch the filter lists the APK carries
+        run: node scripts/build-filter-lists.js
+
+      - name: Build the scriptlet and redirect resources the APK carries
+        run: node scripts/build-filter-resources.js
+
+      - name: Prebuild Android project
+        run: npx expo prebuild --platform android --clean
+
+      - name: Build release APK
+        run: |
+          cd android
+          chmod +x gradlew
+          bash ../scripts/ci/gradle-retry.sh assembleRelease --stacktrace
+
+      - name: Show what was built
+        shell: bash
+        run: |
+          AAPT2=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)
+          for apk in android/app/build/outputs/apk/release/*.apk; do
+            echo "$(basename "$apk"): $("$AAPT2" dump packagename "$apk"), $(stat -c %s "$apk") bytes"
+            unzip -l "$apk" | grep -q 'lib/arm64-v8a/libmaglev_core.so' || { echo "::error::$(basename "$apk") has no engine library"; exit 1; }
+          done
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: waaver-test-apk
+          path: expo/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14

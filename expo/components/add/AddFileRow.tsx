@@ -1,0 +1,146 @@
+import React, { memo, useContext, useMemo } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import type { MetadataFile } from 'maglev-engine';
+import { useTheme } from '../../context/ThemeContext';
+import { M3Radius } from '../../constants/shapesM3';
+
+import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
+import { formatBytes } from '../../constants/format';
+import { addTorrentSpaceCopy } from '../../constants/copy';
+import { fileGlyph } from '../../utils/fileKind';
+import { PixelIcon } from '../PixelIcon';
+import { PressableScale } from '../ui';
+import { ArrivalSlide } from '../ui/ArrivalSlide';
+import { Checkbox } from '../detail/Checkbox';
+import { ThemeM3Context } from '../../context/ThemeM3Provider';
+import { cardIconPalette } from '../transfers/cardPalette';
+
+interface Props {
+  file: MetadataFile;
+  /** What the row calls the file: just its name inside a folder, or its folder path in search results. Default: its path. */
+  label?: string;
+  checked: boolean;
+  /** "Download first" priority. */
+  /** Left out where there is no priority (a file picked on a debrid service). */
+  first?: boolean;
+  onToggle: (index: number, next: boolean) => void;
+  /** Long-press opens the priority sheet. Left out where there is none. */
+  onLongPress?: (index: number) => void;
+  /** The selection does not fit, and unticking this file alone would fix that. */
+  fitsIfUnticked?: boolean;
+  /** Set only while the list is arriving: this row's place in it. The first rows slide in one after another. */
+  arrivalIndex?: number;
+  groupStart?: boolean;
+  groupEnd?: boolean;
+}
+
+function AddFileRowBase({ file, label = file.path, checked, first, onToggle, onLongPress, fitsIfUnticked = false, arrivalIndex, groupStart = false, groupEnd = false }: Props) {
+  const { colors, expressive } = useTheme();
+  const m3 = useContext(ThemeM3Context);
+  const styles = useMemo(() => makeStyles(colors, expressive), [colors, expressive]);
+  const glyph = fileGlyph(file.path);
+  const iconPalette = expressive && m3?.themeSystem === 'expressive' ? cardIconPalette(glyph, m3.colors) : null;
+  // Plays once, when the row mounts as the file list arrives: 3 hard steps, 150 ms, 20 ms after the row above.
+  return (
+    <ArrivalSlide index={arrivalIndex}>
+    <View style={[
+      styles.row,
+      expressive && groupStart && styles.groupStart,
+      expressive && groupEnd && styles.groupEnd,
+      !checked && styles.rowSkipped,
+    ]}>
+      <Checkbox
+        checked={checked}
+        onChange={(next) => onToggle(file.index, next)}
+        accessibilityLabel={`Include ${label}, ${formatBytes(file.length)}`}
+      />
+      <PressableScale
+        style={styles.press}
+        scaleTo={0.99}
+        onPress={() => onToggle(file.index, !checked)}
+        onLongPress={onLongPress ? () => onLongPress(file.index) : undefined}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}, ${formatBytes(file.length)}`}
+        accessibilityHint={onLongPress ? 'Press and hold to change priority' : undefined}
+      >
+        {expressive ? (
+          <View style={[styles.fileIconBox, { backgroundColor: iconPalette?.iconBackground ?? colors.surface }]}>
+            <PixelIcon name={glyph} size={20} color={iconPalette?.iconForeground ?? colors.text} />
+          </View>
+        ) : (
+          <PixelIcon name={glyph} size={20} color={checked ? colors.textMuted : colors.textFaint} />
+        )}
+        <View style={styles.body}>
+          <Text style={[styles.name, !checked && styles.off]} numberOfLines={1} ellipsizeMode="middle">
+            {label}
+          </Text>
+          <Text style={styles.size}>{checked ? formatBytes(file.length) : `Skipped · ${formatBytes(file.length)}`}</Text>
+          {checked && fitsIfUnticked ? <Text style={styles.hint}>{addTorrentSpaceCopy.skipToFit}</Text> : null}
+        </View>
+        {first && checked ? (
+          <View style={styles.chip}>
+            <PixelIcon name="priority-first" size={16} color={colors.firstFg} />
+            <Text style={styles.chipText}>First</Text>
+          </View>
+        ) : null}
+      </PressableScale>
+    </View>
+    </ArrivalSlide>
+  );
+}
+
+export const AddFileRow = memo(AddFileRowBase);
+
+const makeStyles = (c: ThemeColors, expressive: boolean) =>
+  StyleSheet.create({
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: 56,
+      backgroundColor: c.surface,
+      borderWidth: expressive ? 0 : 1,
+      borderLeftWidth: expressive ? 1 : undefined,
+      borderRightWidth: expressive ? 1 : undefined,
+      borderBottomWidth: expressive ? 1 : undefined,
+      borderColor: c.border,
+      borderRadius: expressive ? 0 : radius.md,
+      marginBottom: expressive ? 0 : spacing.sm,
+      paddingLeft: expressive ? spacing.md : spacing.xs,
+    },
+    groupStart: { borderTopWidth: 1, borderTopLeftRadius: M3Radius.large, borderTopRightRadius: M3Radius.large },
+    groupEnd: { borderBottomLeftRadius: M3Radius.large, borderBottomRightRadius: M3Radius.large },
+    rowSkipped: { backgroundColor: 'transparent', borderStyle: 'dashed' },
+    fileIconBox: {
+      width: 36,
+      height: 36,
+      borderRadius: expressive ? M3Radius.small : radius.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    press: {
+      flex: 1,
+      minHeight: touch.min,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingRight: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    body: { flex: 1 },
+    name: { ...(expressive ? type.bodyStrong : type.mono), fontSize: type.size.md, color: c.text },
+    off: { color: c.textMuted },
+    size: { ...type.mono, fontSize: type.size.xs, color: c.textMuted, marginTop: 2 },
+    hint: { ...type.body, fontSize: type.size.xs, color: c.accentText, marginTop: 2 },
+    chip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      borderWidth: 1,
+      borderColor: c.firstBorder,
+      backgroundColor: c.firstBg,
+      borderRadius: expressive ? M3Radius.small : radius.sm,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 2,
+    },
+    chipText: { ...type.mono, fontSize: type.size.xs, color: c.firstFg },
+  });
